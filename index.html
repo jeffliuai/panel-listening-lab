@@ -54,6 +54,19 @@ li{padding:12px 0;border-bottom:1px solid var(--line);font-size:19px;line-height
 .rec{background:var(--rec);border-color:var(--rec);color:var(--bg);font-weight:600}
 audio{width:100%;margin-top:12px}
 #msg{min-height:1.6em}
+.stats{display:flex;gap:28px;margin:12px 0 4px}
+.stats b{display:block;font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
+.stats span{font-size:15px;color:var(--mute)}
+.mon{display:flex;justify-content:space-between;align-items:center;margin:12px 0 8px}
+.mon button{min-width:48px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;font-variant-numeric:tabular-nums}
+.cal>*{height:40px;line-height:36px;border:2px solid transparent;border-radius:10px}
+.cal .wd{height:24px;line-height:20px;font-size:15px;color:var(--mute)}
+.cal .full,.key .full{background:var(--amber);border-color:var(--amber);color:#17272b;font-weight:600}
+.cal .part,.key .part{border-color:var(--amber);font-weight:600}
+.cal .today{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--deep)}
+.key i{display:inline-block;width:14px;height:14px;border:2px solid;border-radius:4px;margin-right:6px;vertical-align:-2px}
+.key span{margin-right:16px}
 </style>
 </head>
 <body>
@@ -109,6 +122,16 @@ audio{width:100%;margin-top:12px}
     <p class="mute" id="msg" role="status"></p>
     <textarea id="out" hidden readonly rows="9" style="width:100%;font:inherit"></textarea>
   </section>
+
+  <section>
+    <h2>打卡紀錄</h2>
+    <div class="stats" id="stats"></div>
+    <div class="mon"><button id="prevM" aria-label="上個月">‹</button><strong id="month" aria-live="polite"></strong><button id="nextM" aria-label="下個月">›</button></div>
+    <div class="cal" id="cal"></div>
+    <p class="mute key"><span><i class="full"></i>三段都做</span><span><i class="part"></i>只做聽力</span></p>
+    <button class="under" id="uncheck">取消今天的打卡</button>
+    <p class="mute">按下完成就會自動打卡。紀錄只存在這台裝置，手機和 iPad 不會同步。</p>
+  </section>
 </main>
 <script src="data.js"></script>
 <script>
@@ -120,6 +143,26 @@ const KINDS={A:'不認識的詞',B:'認識但沒聽出來',C:'聽到了但跟不
 let cur=Math.max(0,days.findIndex(d=>!get(d).done)), qi=0, player=null, ready=false, rate=1;
 if(days.every(d=>get(d).done)) cur=days.length-1;
 const day=()=>days[cur];
+
+/* 打卡：以日期記錄，換週內容後仍保留 */
+const LOG='panel-lab-log', iso=n=>`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;
+const md=n=>`${n.getMonth()+1}/${n.getDate()}`;
+let log=null, shift=0; try{log=JSON.parse(localStorage.getItem(LOG))}catch(e){}
+const saveLog=()=>{try{localStorage.setItem(LOG,JSON.stringify(log))}catch(e){$('msg').textContent='這個瀏覽器無法儲存記錄，關閉前請先複製結果。'}};
+if(!log){log={};for(const r of Object.values(db))if(r.done&&r.date){const [m,d]=r.date.split('/'),n=new Date();n.setHours(0,0,0,0);n.setMonth(m-1,d);if(n>new Date())n.setFullYear(n.getFullYear()-1);const k=iso(n);if(log[k]!=='全部')log[k]=r.done}saveLog()}
+function streak(){const n=new Date();n.setHours(12,0,0,0);if(!log[iso(n)])n.setDate(n.getDate()-1);let c=0;while(log[iso(n)]){c++;n.setDate(n.getDate()-1)}return c}
+function drawLog(){
+  const now=new Date(), today=iso(now), first=new Date(now.getFullYear(),now.getMonth()+shift,1), y=first.getFullYear(), m=first.getMonth(), pre=iso(first).slice(0,8);
+  const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+  const keys=Object.keys(log);
+  $('stats').replaceChildren(...[[streak(),'連續天數'],[keys.filter(k=>k.startsWith(pre)).length,`${m+1} 月天數`],[keys.length,'累計天數']].map(([n,t])=>{const d=el('div','');d.append(el('b',n),el('span',t));return d}));
+  $('month').textContent=`${y} 年 ${m+1} 月`; $('nextM').disabled=shift>=0;
+  const cells=[...'日一二三四五六'].map(w=>el('div',w,'wd'));
+  for(let i=0;i<first.getDay();i++)cells.push(el('div',''));
+  for(let d=1,n=new Date(y,m+1,0).getDate();d<=n;d++){const k=pre+String(d).padStart(2,'0'),v=log[k],c=el('div',d,[v?(v==='全部'?'full':'part'):'',k===today?'today':''].join(' ').trim());
+    if(v){c.setAttribute('role','img');c.setAttribute('aria-label',`${m+1} 月 ${d} 日，${v==='全部'?'三段都做':'只做聽力'}`)}cells.push(c)}
+  $('cal').replaceChildren(...cells); $('uncheck').hidden=!log[today];
+}
 
 function draw(){
   const d=day(), r=get(d);
@@ -135,6 +178,7 @@ function draw(){
   $('q').textContent=`${qi+1}. ${d.questions[qi]}`;
   $('next').textContent=qi<d.questions.length-1?'下一題':'回第一題';
   $('count').textContent=`已完成 ${days.filter(x=>get(x).done).length} / ${days.length} 天`;
+  drawLog();
 }
 function go(i){stopRec(true);cur=i;qi=0;clearAudio();$('rec').textContent='開始錄音';$('msg').textContent='';$('out').hidden=true;$('prog').style.width='0';cover(false);if(cc)$('cc').click();
   if(ready)cue();draw()}
@@ -191,15 +235,24 @@ $('rec').onclick=async()=>{
   finally{busy=false}};
 $('next').onclick=()=>{stopRec(true);clearAudio();qi=(qi+1)%day().questions.length;$('rec').textContent='開始錄音';draw()};
 
-function finish(kind){const r=get(day());r.done=kind;const n=new Date();r.date=`${n.getMonth()+1}/${n.getDate()}`;save();draw();
-  $('msg').textContent=`第 ${cur+1} 天完成。`}
+function finish(kind){const r=get(day()),n=new Date(),k=iso(n);
+  if(!r.done)r.date=md(n);
+  if(r.done!=='全部')r.done=kind;
+  if(log[k]!=='全部')log[k]=kind;
+  shift=0;save();saveLog();draw();
+  $('msg').textContent=`第 ${cur+1} 天完成，今天已打卡，連續 ${streak()} 天。`}
+$('prevM').onclick=()=>{shift--;drawLog()};
+$('nextM').onclick=()=>{shift++;drawLog()};
+$('uncheck').onclick=()=>{const n=new Date();delete log[iso(n)];for(const r of Object.values(db))if(r.done&&r.date===md(n)){r.done='';r.date=''}
+  save();saveLog();draw();$('msg').textContent='已取消今天的打卡。'};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)drawLog()});
 $('doneListen').onclick=()=>{finish('只做聽');$('doneListen').textContent='已記錄今天只做聽力';setTimeout(()=>$('doneListen').textContent='今天只做聽力，完成',2500)};
 $('doneAll').onclick=()=>finish('全部');
 $('copy').onclick=async()=>{
   const sum={A:0,B:0,C:0};
   const lines=days.map((d,i)=>{const r=get(d);for(const k in sum)sum[k]+=r[k];
     return `Day ${i+1}｜${r.done?`${r.date} ${r.done}`:'未完成'}｜A${r.A} B${r.B} C${r.C}${r.words?`｜${r.words}`:''}`});
-  const text=`英文聽力 ${WEEK.label}\n${lines.join('\n')}\n合計 A${sum.A} B${sum.B} C${sum.C}，完成 ${days.filter(d=>get(d).done).length}/${days.length} 天`;
+  const text=`英文聽力 ${WEEK.label}\n${lines.join('\n')}\n合計 A${sum.A} B${sum.B} C${sum.C}，完成 ${days.filter(d=>get(d).done).length}/${days.length} 天\n打卡：連續 ${streak()} 天，累計 ${Object.keys(log).length} 天`;
   try{await navigator.clipboard.writeText(text);$('msg').textContent='已複製，可以貼給 Claude。'}
   catch(e){$('out').value=text;$('out').hidden=false;$('out').select();$('msg').textContent='無法自動複製，請長按下方文字複製。'}};
 draw();
